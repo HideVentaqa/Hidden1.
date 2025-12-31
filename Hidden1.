@@ -1,0 +1,69 @@
+import discord
+from discord.ext import commands
+import mysql.connector
+from mysql.connector import pooling
+import logging
+
+# 1. Configurazione del Database
+db_config = {
+    "host": "localhost",
+    "user": "tuo_utente",
+    "password": "tua_password",
+    "database": "nome_database"
+}
+
+# Creazione del Pool (gestisce le connessioni automaticamente)
+try:
+    db_pool = mysql.connector.pooling.MySQLConnectionPool(
+        pool_name="mypool",
+        pool_size=5, # Numero di connessioni simultanee gestibili
+        **db_config
+    )
+    print("Pool di connessioni al database creato con successo.")
+except mysql.connector.Error as err:
+    print(f"Errore nella creazione del pool: {err}")
+
+# 2. Setup del Bot
+intents = discord.Intents.default()
+intents.message_content = True # Obbligatorio per leggere i messaggi
+bot = commands.Bot(command_prefix="!", intents=intents)
+
+# 3. Funzione di utilità per il Database
+def execute_query(query, params=None, fetch=False):
+    """Esegue una query prendendo una connessione dal pool e rilasciandola subito dopo."""
+    conn = db_pool.get_connection()
+    cursor = conn.cursor(dictionary=True) # Restituisce i risultati come dizionari
+    try:
+        cursor.execute(query, params or ())
+        if fetch:
+            result = cursor.fetchall()
+            return result
+        conn.commit()
+    except mysql.connector.Error as err:
+        print(f"Errore SQL: {err}")
+    finally:
+        cursor.close()
+        conn.close() # Ritorna la connessione al pool, non la chiude definitivamente
+
+# 4. Esempio di Comando
+@bot.command()
+async def ciao(ctx):
+    # Esempio: Controlliamo se l'utente è nel DB
+    user_id = str(ctx.author.id)
+    query = "SELECT * FROM utenti WHERE discord_id = %s"
+    user_data = execute_query(query, (user_id,), fetch=True)
+
+    if user_data:
+        await ctx.send(f"Bentornato {ctx.author.name}!")
+    else:
+        # Se non c'è, lo aggiungiamo
+        insert_query = "INSERT INTO utenti (discord_id, nome) VALUES (%s, %s)"
+        execute_query(insert_query, (user_id, ctx.author.name))
+        await ctx.send(f"Piacere di conoscerti, {ctx.author.name}! Ti ho aggiunto al database.")
+
+@bot.event
+async def on_ready():
+    print(f'Bot loggato come {bot.user.name}')
+
+# 5. Avvio (Sostituisci col tuo vero token)
+bot.run('IL_TUO_TOKEN_QUI')
